@@ -15,7 +15,7 @@ jobs:
           GSKIT ?= $(PS2DEV)/gsKit
           EE_INCS += -I$(GSKIT)/include -I$(PS2SDK)/ports/include $(EXTRA)
           EE_LDFLAGS += -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib
-          EE_LIBS = -lgskit_toolkit -lgskit -ldmakit -lpad -laudsrv -lcdvd -lpatches -lpng -lz -lm -lc -lkernel
+          EE_LIBS = -lgskit_toolkit -lgskit -ldmakit -lpad -laudsrv -lcdvd -lpatches -lpng -lz -lm -lc -ldebug -lkernel
           EE_CLEAN_EXTRA = usbd_irx.c usbhdfsd_irx.c audsrv_irx.c
 
           all: $(EE_BIN)
@@ -46,6 +46,7 @@ jobs:
           #include <iopcontrol.h>
           #include <sbv_patches.h>
           #include <malloc.h>
+          #include <debug.h>
           #include <libpad.h>
           #include <libcdvd.h>
           #include <audsrv.h>
@@ -222,19 +223,19 @@ jobs:
           }
           static void init_system(void) {
               int ret;
-              SifInitRpc(0); SifIopReset("", 0); while (!SifIopSync()) {}
-              SifInitRpc(0); SifLoadFileInit();
+              scr_printf("1 IOP reset\n"); SifInitRpc(0); SifIopReset("", 0); while (!SifIopSync()) {}
+              scr_printf("2 patches\n"); SifInitRpc(0); SifLoadFileInit();
               sbv_patch_enable_lmb(); sbv_patch_disable_prefix_check();
-              SifLoadModule("rom0:SIO2MAN", 0, NULL); SifLoadModule("rom0:PADMAN", 0, NULL);
+              scr_printf("3 modulos BIOS\n"); SifLoadModule("rom0:SIO2MAN", 0, NULL); SifLoadModule("rom0:PADMAN", 0, NULL);
               SifLoadModule("rom0:LIBSD", 0, NULL);
-              SifExecModuleBuffer(usbd_irx, size_usbd_irx, 0, NULL, &ret);
+              scr_printf("4 driver USB\n"); SifExecModuleBuffer(usbd_irx, size_usbd_irx, 0, NULL, &ret);
               SifExecModuleBuffer(usbhdfsd_irx, size_usbhdfsd_irx, 0, NULL, &ret);
               SifExecModuleBuffer(audsrv_irx, size_audsrv_irx, 0, NULL, &ret);
-              sceCdInit(SCECdINIT);
+              scr_printf("5 audio e relogio\n"); sceCdInit(SCECdINIT);
               audsrv_init();
               struct audsrv_fmt_t f = { 16, 44100, 2 };
               audsrv_set_format(&f); audsrv_set_volume(MAX_VOLUME);
-              wait_mass();
+              scr_printf("6 procurando pendrive\n"); wait_mass(); scr_printf("7 pendrive ok\n");
           }
           static void init_gfx(void) {
               dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
@@ -289,13 +290,17 @@ jobs:
           }
 
           int main(void) {
-              init_system(); init_gfx();
+              init_scr(); scr_printf("OPL inicio\n"); init_system();
+              scr_printf("8 carregando sons\n");
               load_snd(&s_nav, "mass0:/Sons/navegar.wav");
               load_snd(&s_ok, "mass0:/Sons/confirmar.wav");
               load_snd(&s_back, "mass0:/Sons/voltar.wav");
+              scr_printf("9 controle\n");
               static char padBuf[256] __attribute__((aligned(64)));
               padInit(0); padPortOpen(0, 0, padBuf);
-              scan_all(); update_datebuf();
+              scr_printf("10 lendo jogos\n"); scan_all();
+              scr_printf("11 lendo relogio\n"); update_datebuf();
+              scr_printf("12 iniciando video\n"); sleep(3); init_gfx();
 
               int scr = S_HOME, msel = 0, tab = 0, sel = 0, top = 0, csel = 0, bsel = 0, btop = 0;
               u32 old = 0; int tick = 0, cover_for = -1;
