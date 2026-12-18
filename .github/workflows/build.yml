@@ -61,6 +61,7 @@ jobs:
 
           #define RGBA(r,g,b,a) GS_SETREG_RGBAQ(r,g,b,a,0x00)
           #define MAXG 512
+          #define LER_PASTAS 0
           #define VERSION "OPL 1.0.0"
           #ifdef SEM_TEXTURAS
           #define SEM_TEX 1
@@ -182,8 +183,8 @@ jobs:
           }
           static void scan_all(void) {
               memset(cnt, 0, sizeof cnt);
-              scan_ul(lists[2], &cnt[2], "mass0"); scan(lists[2], &cnt[2], "mass0", "DVD"); scan(lists[2], &cnt[2], "mass0", "CD");
-              scan_ul(lists[3], &cnt[3], "mass1"); scan(lists[3], &cnt[3], "mass1", "DVD"); scan(lists[3], &cnt[3], "mass1", "CD");
+              scan_ul(lists[2], &cnt[2], "mass0"); if (LER_PASTAS) { scan(lists[2], &cnt[2], "mass0", "DVD"); scan(lists[2], &cnt[2], "mass0", "CD"); }
+              scan_ul(lists[3], &cnt[3], "mass1"); if (LER_PASTAS) { scan(lists[3], &cnt[3], "mass1", "DVD"); scan(lists[3], &cnt[3], "mass1", "CD"); }
               for (int i = 2; i <= 3; i++) qsort(lists[i], cnt[i], sizeof(Game), cmp);
               for (int i = 0; i < cnt[2] && cnt[1] < MAXG; i++) lists[1][cnt[1]++] = lists[2][i];
               for (int i = 0; i < cnt[3] && cnt[1] < MAXG; i++) lists[1][cnt[1]++] = lists[3][i];
@@ -191,7 +192,7 @@ jobs:
               load_recent();
           }
           static void scan_browser(void) {
-              nbrowse = 0; DIR *d = opendir("mass0:/"); if (!d) return;
+              nbrowse = 0; if (!LER_PASTAS) return; DIR *d = opendir("mass0:/"); if (!d) return;
               struct dirent *e;
               while ((e = readdir(d)) && nbrowse < MAXG) {
                   if (e->d_name[0] == '.') continue;
