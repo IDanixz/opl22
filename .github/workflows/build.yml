@@ -80,7 +80,7 @@ jobs:
           /* ---------- som ---------- */
           typedef struct { unsigned char *buf; int size; } Snd;
           static Snd s_nav, s_ok, s_back;
-          static unsigned char *cur_buf; static int cur_size, cur_off;
+          static unsigned char *cur_buf; static int cur_size, cur_off, snd_tail;
 
           static void load_snd(Snd *s, const char *p) {
               FILE *f = fopen(p, "rb"); s->buf = NULL; s->size = 0;
@@ -93,14 +93,21 @@ jobs:
           }
           static void play(Snd *s) {
               if (!s->buf) return;
-              audsrv_stop_audio(); cur_buf = s->buf; cur_size = s->size; cur_off = 0;
+              audsrv_stop_audio(); snd_tail = 0; cur_buf = s->buf; cur_size = s->size; cur_off = 0;
           }
           static void pump(void) {
-              if (!cur_buf) return;
+              if (!cur_buf) {
+                  if (snd_tail > 0) {
+                      static char zero[2048] __attribute__((aligned(64)));
+                      if (audsrv_available() >= 2048) audsrv_play_audio(zero, 2048);
+                      if (--snd_tail == 0) audsrv_stop_audio();
+                  }
+                  return;
+              }
               int av = audsrv_available() & ~3; int rem = cur_size - cur_off;
               int n = rem < av ? rem : av;
               if (n > 0) { int r = audsrv_play_audio((char *)cur_buf + cur_off, n); if (r > 0) cur_off += r; }
-              if (cur_off >= cur_size) cur_buf = NULL;
+              if (cur_off >= cur_size) { cur_buf = NULL; snd_tail = 40; }
           }
 
           /* ---------- util ---------- */
@@ -293,7 +300,6 @@ jobs:
           }
           static void draw_header(const char *title) {
               txt(28, 14, 1.4f, RGBA(205, 215, 235, 0x80), title);
-              txt(gs->Width - 290, 24, 0.55f, RGBA(230, 235, 255, 0x80), datebuf);
               txt(gs->Width - 120, gs->Height - 34, 0.5f, RGBA(230, 235, 255, 0x80), VERSION);
           }
           static void footer(const char *t) { txt(28, gs->Height - 34, 0.5f, RGBA(230, 235, 255, 0x80), t); }
@@ -318,7 +324,7 @@ jobs:
               static char padBuf[256] __attribute__((aligned(64)));
               padInit(0); padPortOpen(0, 0, padBuf);
               scr_printf("10 lendo jogos\n"); scan_all();
-              scr_printf("11 lendo relogio\n"); update_datebuf();
+              scr_printf("11 ok\n");
               scr_printf("12 iniciando video\n"); sleep(3); init_gfx();
 
               int scr = S_HOME, msel = 0, tab = 0, sel = 0, top = 0, csel = 0, bsel = 0, btop = 0;
@@ -329,7 +335,7 @@ jobs:
                   if (padGetState(0, 0) == PAD_STATE_STABLE && padRead(0, 0, &b)) {
                       u32 cur = 0xffff ^ b.btns; pr = cur & ~old; old = cur;
                   }
-                  if (++tick >= 60) { tick = 0; update_datebuf(); }
+                  
 
                   if (scr == S_HOME) {
                       if (pr & PAD_UP && msel > 0) { msel--; play(&s_nav); }
@@ -338,7 +344,7 @@ jobs:
                           play(&s_ok);
                           if (msel == 0) { scan_all(); tab = 0; sel = top = 0; cover_for = -1; scr = S_GAMES; }
                           else if (msel == 1) { scan_browser(); bsel = btop = 0; scr = S_BROWSER; }
-                          else if (msel == 2) { read_clock(); csel = 0; scr = S_CONFIG; }
+                          else if (msel == 2) { csel = 0; scr = S_CONFIG; }
                           else if (msel == 3) scr = S_ABOUT;
                           else { usleep(250000); LoadExecPS2("rom0:OSDSYS", 0, NULL); }
                       }
@@ -375,7 +381,7 @@ jobs:
                           if (cfg[csel] < mn[csel]) cfg[csel] = mx[csel];
                           play(&s_nav);
                       }
-                      if (pr & PAD_CROSS && csel == 5) { write_clock(); update_datebuf(); play(&s_ok); }
+                      
                       if (pr & PAD_CIRCLE) { play(&s_back); scr = S_HOME; }
                   } else if (scr == S_ABOUT) {
                       if (pr & (PAD_CIRCLE | PAD_CROSS)) { play(&s_back); scr = S_HOME; }
@@ -413,13 +419,8 @@ jobs:
                       footer("O Voltar");
                   } else if (scr == S_CONFIG) {
                       draw_header("CONFIGURACOES");
-                      for (int i = 0; i < 6; i++) {
-                          float y = 110 + i * 40; int s = (i == csel); char l[48];
-                          if (i < 5) snprintf(l, sizeof l, "%s:  < %d >", cfgn[i], cfg[i]); else snprintf(l, sizeof l, "Salvar data e hora");
-                          if (s) { rect(26, y - 6, 330, y + 26, RGBA(20, 70, 190, 0x60)); frame(26, y - 6, 330, y + 26, RGBA(70, 150, 255, 0x80)); }
-                          txt(40, y, 0.6f, s ? RGBA(255, 255, 255, 0x80) : RGBA(170, 185, 215, 0x80), l);
-                      }
-                      footer("Setas Alterar   X Salvar   O Voltar");
+                  txt(40, 120, 0.6f, RGBA(170, 185, 215, 0x80), "Nenhuma opcao disponivel");
+                  footer("O Voltar");
                   } else {
                       draw_header("SOBRE");
                       txt(40, 120, 0.6f, RGBA(230, 235, 255, 0x80), "Open PS2 Loader - interface personalizada");
@@ -437,22 +438,33 @@ jobs:
           from PIL import Image, ImageFilter
           W,H=640,448
           y,x=np.mgrid[0:H,0:W].astype(float)
-          img=np.zeros((H,W,3))
           g=y/H
-          img[...,0]=2+6*g; img[...,1]=6+20*g; img[...,2]=25+55*g
-          def wave_glow(base,amp,freq,ph,col,width):
-              cy=base+amp*np.sin(x/W*np.pi*freq+ph)
-              d=np.abs(y-cy); a=np.exp(-(d/width)**2)
-              return a[...,None]*np.array(col)
-          for b,a,f,p,c,w in [(330,50,2.2,0.0,(20,90,255),3),(345,60,2.0,0.6,(40,130,255),10),
-                               (300,70,1.6,1.4,(10,60,200),22),(370,35,2.6,2.0,(30,110,255),6),
-                               (260,60,1.3,2.8,(10,50,170),30)]:
-              img+=wave_glow(b,a,f,p,c,w)*0.9
-          im=Image.fromarray(np.clip(img,0,255).astype('uint8')).filter(ImageFilter.GaussianBlur(1.2))
-          v=np.asarray(im).astype(float); r=np.sqrt(((x-W/2)/(W/2))**2+((y-H/2)/(H/2))**2)
-          v*= (1-0.35*np.clip(r-0.4,0,1))[...,None]
+          img=np.zeros((H,W,3))
+          img[...,0]=2+4*g; img[...,1]=5+16*g; img[...,2]=22+50*g
+          d=np.sqrt((x-470)**2+(y-310)**2)
+          img+=np.exp(-(d/230)**2)[...,None]*np.array([8,40,130])
+          def wv(base,amp,freq,ph,width,col,k):
+              cyy=base+amp*np.sin(x/W*2*np.pi*freq+ph)
+              a=np.exp(-((y-cyy)/width)**2)
+              return a[...,None]*np.array(col)*k
+          for base,amp,freq,ph,col in [(360,40,0.9,0.0,(60,150,255)),(325,55,0.8,1.0,(40,120,255)),(395,25,1.2,2.0,(30,100,255))]:
+              img+=wv(base,amp,freq,ph,4,col,0.9)
+              img+=wv(base,amp,freq,ph,28,(15,70,210),0.5)
+          from PIL import ImageDraw
+          ov=Image.new('RGB',(W,H),(0,0,0)); dr=ImageDraw.Draw(ov)
+          c=(60,140,255)
+          dr.polygon([(430,80),(475,160),(385,160)],outline=c)
+          dr.polygon([(432,92),(468,154),(396,154)],outline=c)
+          dr.ellipse([555,55,615,115],outline=c,width=5)
+          dr.line([(380,215),(430,265)],fill=c,width=6); dr.line([(430,215),(380,265)],fill=c,width=6)
+          dr.rectangle([560,190,610,240],outline=c,width=5)
+          glow=np.asarray(ov.filter(ImageFilter.GaussianBlur(6))).astype(float)
+          arr=img+np.asarray(ov).astype(float)*0.7+glow*1.3
+          arr*=np.clip(0.3+x/W*0.9,0,1)[...,None]
+          r=np.sqrt(((x-W/2)/(W/2))**2+((y-H/2)/(H/2))**2)
+          v=arr*(1-0.3*np.clip(r-0.5,0,1))[...,None]
           os.makedirs('Fotos',exist_ok=True); os.makedirs('Sons',exist_ok=True)
-          Image.fromarray(np.clip(v,0,255).astype('uint8')).resize((320,224),Image.LANCZOS).save('Fotos/wallpaper_ps2.png')
+          Image.fromarray(np.clip(v,0,255).astype('uint8')).filter(ImageFilter.GaussianBlur(0.8)).resize((320,224),Image.LANCZOS).save('Fotos/wallpaper_ps2.png')
           SR=44100
           def tone(freq,dur,vol=0.35,att=0.008,dec=7):
               t=np.arange(int(SR*dur))/SR
