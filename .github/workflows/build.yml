@@ -122,7 +122,8 @@ jobs:
           static int cmp(const void *a, const void *b) { return strcasecmp(((Game *)a)->name, ((Game *)b)->name); }
           static void scan(Game *arr, int *n, const char *dev, const char *folder) {
               char d[64]; snprintf(d, sizeof d, "%s:/%s", dev, folder);
-              DIR *dir = opendir(d); if (!dir) return;
+              scr_printf("abrindo %s\n", d); DIR *dir = opendir(d); if (!dir) { scr_printf(" nao existe\n"); return; }
+              scr_printf(" aberta\n");
               struct dirent *e;
               while ((e = readdir(dir)) && *n < MAXG) {
                   if (!ext_ok(e->d_name)) continue;
@@ -130,7 +131,7 @@ jobs:
                   snprintf(arr[*n].name, sizeof arr[*n].name, "%s", e->d_name);
                   *strrchr(arr[*n].name, '.') = 0; (*n)++;
               }
-              closedir(dir);
+              closedir(dir); scr_printf(" lida %d\n", *n);
           }
           static void name_from_path(const char *p, Game *g) {
               const char *b = strrchr(p, '/'); b = b ? b + 1 : p;
