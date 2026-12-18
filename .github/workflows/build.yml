@@ -183,7 +183,7 @@ jobs:
               char p[300]; snprintf(p, sizeof p, "mass0:/Fotos/%s.png", name);
               GSTEXTURE t; memset(&t, 0, sizeof t);
               if (cover_vram == GSKIT_ALLOC_ERROR || gsKit_texture_png(gs, &t, p) < 0) return;
-              if (t.Width > 384 || t.Height > 384) { free(t.Mem); return; }
+              if (t.Width > 256 || t.Height > 256) { free(t.Mem); return; }
               upload(&t, cover_vram); cover_mem = t.Mem; cover = t; cover_ok = 1;
           }
 
@@ -248,7 +248,7 @@ jobs:
                   wall.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(wall.Width, wall.Height, wall.PSM), GSKIT_ALLOC_USERBUFFER);
                   if (wall.Vram != GSKIT_ALLOC_ERROR) { upload(&wall, wall.Vram); wall_ok = 1; }
               }
-              cover_vram = gsKit_vram_alloc(gs, gsKit_texture_size(384, 384, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
+              cover_vram = gsKit_vram_alloc(gs, gsKit_texture_size(256, 256, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
           }
 
           /* ---------- UI ---------- */
@@ -423,7 +423,7 @@ jobs:
           v=np.asarray(im).astype(float); r=np.sqrt(((x-W/2)/(W/2))**2+((y-H/2)/(H/2))**2)
           v*= (1-0.35*np.clip(r-0.4,0,1))[...,None]
           os.makedirs('Fotos',exist_ok=True); os.makedirs('Sons',exist_ok=True)
-          Image.fromarray(np.clip(v,0,255).astype('uint8')).save('Fotos/wallpaper_ps2.png')
+          Image.fromarray(np.clip(v,0,255).astype('uint8')).resize((320,224),Image.LANCZOS).save('Fotos/wallpaper_ps2.png')
           SR=44100
           def tone(freq,dur,vol=0.35,att=0.008,dec=7):
               t=np.arange(int(SR*dur))/SR
