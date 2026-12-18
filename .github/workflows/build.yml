@@ -13,7 +13,7 @@ jobs:
           EE_BIN = BOOT.ELF
           EE_OBJS = main.o usbd_irx.o usbhdfsd_irx.o audsrv_irx.o
           GSKIT ?= $(PS2DEV)/gsKit
-          EE_INCS += -I$(GSKIT)/include -I$(PS2SDK)/ports/include
+          EE_INCS += -I$(GSKIT)/include -I$(PS2SDK)/ports/include $(EXTRA)
           EE_LDFLAGS += -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib
           EE_LIBS = -lgskit_toolkit -lgskit -ldmakit -lpad -laudsrv -lcdvd -lpatches -lpng -lz -lm -lc -lkernel
           EE_CLEAN_EXTRA = usbd_irx.c usbhdfsd_irx.c audsrv_irx.c
@@ -61,6 +61,11 @@ jobs:
           #define RGBA(r,g,b,a) GS_SETREG_RGBAQ(r,g,b,a,0x00)
           #define MAXG 512
           #define VERSION "OPL 1.0.0"
+          #ifdef SEM_TEXTURAS
+          #define SEM_TEX 1
+          #else
+          #define SEM_TEX 0
+          #endif
 
           typedef struct { char name[96]; char path[200]; } Game;
           static Game lists[4][MAXG]; static int cnt[4];
@@ -243,11 +248,11 @@ jobs:
               fontm = gsKit_init_fontm(); gsKit_fontm_upload(gs, fontm);
               fontm->Spacing = 0.9f;
               memset(&wall, 0, sizeof wall);
-              if (gsKit_texture_png(gs, &wall, "mass0:/Fotos/wallpaper_ps2.png") >= 0) {
+              if (!SEM_TEX && gsKit_texture_png(gs, &wall, "mass0:/Fotos/wallpaper_ps2.png") >= 0) {
                   wall.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(wall.Width, wall.Height, wall.PSM), GSKIT_ALLOC_USERBUFFER);
                   if (wall.Vram != GSKIT_ALLOC_ERROR) { upload(&wall, wall.Vram); wall_ok = 1; }
               }
-              cover_vram = gsKit_vram_alloc(gs, gsKit_texture_size(256, 256, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
+              cover_vram = SEM_TEX ? GSKIT_ALLOC_ERROR : gsKit_vram_alloc(gs, gsKit_texture_size(256, 256, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
           }
 
           /* ---------- UI ---------- */
@@ -258,6 +263,7 @@ jobs:
 
           static void draw_bg(void) {
               gsKit_clear(gs, RGBA(0, 8, 30, 0x80));
+              if (!wall_ok) for (int i = 0; i < 8; i++) rect(0, i * gs->Height / 8, gs->Width, (i + 1) * gs->Height / 8, RGBA(0, 10 + i * 4, 40 + i * 14, 0x80));
               if (wall_ok) {
                   gsKit_prim_sprite_texture(gs, &wall, 0, 0, 0, 0, gs->Width, gs->Height, wall.Width, wall.Height, 1, RGBA(0x80, 0x80, 0x80, 0x80));
               }
@@ -448,7 +454,7 @@ jobs:
           python3 make_assets.py
       - name: Compilar BOOT.ELF
         run: |
-          docker run --rm -v "$PWD":/src -w /src/fonte ps2dev/ps2dev:latest sh -c 'apk add --no-cache make >/dev/null; make clean; make && mips64r5900el-ps2-elf-strip BOOT.ELF && ls -l BOOT.ELF && cp BOOT.ELF ../BOOT/BOOT.ELF && cp $PS2SDK/iop/irx/usbd.irx $PS2SDK/iop/irx/usbhdfsd.irx $PS2SDK/iop/irx/audsrv.irx ../OPL/'
+          docker run --rm -v "$PWD":/src -w /src/fonte ps2dev/ps2dev:latest sh -c 'apk add --no-cache make >/dev/null; make clean; make && mips64r5900el-ps2-elf-strip BOOT.ELF && ls -l BOOT.ELF && cp BOOT.ELF ../BOOT/BOOT.ELF && cp $PS2SDK/iop/irx/usbd.irx $PS2SDK/iop/irx/usbhdfsd.irx $PS2SDK/iop/irx/audsrv.irx ../OPL/ && make clean && make EXTRA=-DSEM_TEXTURAS && mips64r5900el-ps2-elf-strip BOOT.ELF && cp BOOT.ELF ../BOOT/TESTE.ELF'
           zip -r PENDRIVE_OPL_PRONTO.zip BOOT DVD CD Fotos Sons OPL
       - uses: actions/upload-artifact@v4
         with:
