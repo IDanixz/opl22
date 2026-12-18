@@ -69,7 +69,7 @@ jobs:
           #define SEM_TEX 0
           #endif
 
-          typedef struct { char name[96]; char path[200]; } Game;
+          typedef struct { char name[96]; char path[200]; char startup[16]; } Game;
           static Game lists[4][MAXG]; static int cnt[4];
           static Game browse[MAXG]; static int nbrowse;
 
@@ -149,16 +149,29 @@ jobs:
               while (*n < MAXG && fread(r, 1, 64, f) == 64) {
                   if (memcmp(r + 32, "ul.", 3)) continue;
                   char nm[33]; memcpy(nm, r, 32); nm[32] = 0;
+                  char st[13]; memcpy(st, r + 35, 12); st[12] = 0;
+                  for (int k = (int)strlen(nm); k > 0 && nm[k - 1] == ' '; ) nm[--k] = 0;
                   if (!nm[0]) continue;
                   snprintf(arr[*n].name, sizeof arr[*n].name, "%s", nm);
-                  snprintf(arr[*n].path, sizeof arr[*n].path, "%s#%s", p, nm);
+                  snprintf(arr[*n].path, sizeof arr[*n].path, "%s#%s#%s", p, st, nm);
+                  snprintf(arr[*n].startup, sizeof arr[*n].startup, "%s", st);
                   (*n)++;
               }
               fclose(f); scr_printf(" ul lidos %d\n", *n);
           }
           static void name_from_path(const char *p, Game *g) {
               const char *h = strchr(p, '#');
-              if (h) { snprintf(g->path, sizeof g->path, "%s", p); snprintf(g->name, sizeof g->name, "%s", h + 1); return; }
+              g->startup[0] = 0;
+              if (h) {
+                  const char *h2 = strchr(h + 1, '#');
+                  snprintf(g->path, sizeof g->path, "%s", p);
+                  if (h2) {
+                      size_t sl = (size_t)(h2 - (h + 1)); if (sl > 15) sl = 15;
+                      memcpy(g->startup, h + 1, sl); g->startup[sl] = 0;
+                      snprintf(g->name, sizeof g->name, "%s", h2 + 1);
+                  } else snprintf(g->name, sizeof g->name, "%s", h + 1);
+                  return;
+              }
               const char *b = strrchr(p, '/'); b = b ? b + 1 : p;
               snprintf(g->path, sizeof g->path, "%s", p); snprintf(g->name, sizeof g->name, "%s", b);
               char *e = strrchr(g->name, '.'); if (e) *e = 0;
@@ -214,7 +227,7 @@ jobs:
               char p[300]; snprintf(p, sizeof p, "mass0:/Fotos/%s.png", name);
               GSTEXTURE t; memset(&t, 0, sizeof t);
               if (cover_vram == GSKIT_ALLOC_ERROR || gsKit_texture_png(gs, &t, p) < 0) return;
-              if (t.Width > 256 || t.Height > 256) { free(t.Mem); return; }
+              if (t.Width > 512 || t.Height > 512) { free(t.Mem); return; }
               upload(&t, cover_vram); cover_mem = t.Mem; cover = t; cover_ok = 1;
           }
 
@@ -279,7 +292,7 @@ jobs:
                   wall.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(wall.Width, wall.Height, wall.PSM), GSKIT_ALLOC_USERBUFFER);
                   if (wall.Vram != GSKIT_ALLOC_ERROR) { upload(&wall, wall.Vram); wall_ok = 1; }
               }
-              cover_vram = SEM_TEX ? GSKIT_ALLOC_ERROR : gsKit_vram_alloc(gs, gsKit_texture_size(256, 256, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
+              cover_vram = SEM_TEX ? GSKIT_ALLOC_ERROR : gsKit_vram_alloc(gs, gsKit_texture_size(512, 512, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
           }
 
           /* ---------- UI ---------- */
@@ -288,10 +301,49 @@ jobs:
           static const char *tabs[4] = { "Jogados Recentemente", "Jogos Instalados", "Pendrive 1 (USB0)", "Pendrive 2 (USB1)" };
           static const char *cfgn[5] = { "Dia", "Mes", "Ano", "Hora", "Minuto" };
 
+          static void conf_set(const char *path, const char *k1, const char *v1, const char *k2, const char *v2) {
+              static char buf[8192], out[8400];
+              int n = 0, o = 0; FILE *f = fopen(path, "rb");
+              if (f) { n = (int)fread(buf, 1, sizeof buf - 1, f); fclose(f); }
+              buf[n] = 0;
+              char *p = buf;
+              while (*p) {
+                  char *e = strchr(p, '\n'); size_t len = e ? (size_t)(e - p) : strlen(p);
+                  char line[256]; size_t l = len < 255 ? len : 255; memcpy(line, p, l); line[l] = 0;
+                  while (l && line[l - 1] == '\r') line[--l] = 0;
+                  int skip = (l == 0);
+                  if (!skip && !strncmp(line, k1, strlen(k1)) && line[strlen(k1)] == '=') skip = 1;
+                  if (!skip && k2 && !strncmp(line, k2, strlen(k2)) && line[strlen(k2)] == '=') skip = 1;
+                  if (!skip && o + (int)l + 2 < (int)sizeof out) { memcpy(out + o, line, l); o += (int)l; out[o++] = '\r'; out[o++] = '\n'; }
+                  p += len + (e ? 1 : 0);
+              }
+              o += snprintf(out + o, sizeof out - o, "%s=%s\r\n", k1, v1);
+              if (k2) o += snprintf(out + o, sizeof out - o, "%s=%s\r\n", k2, v2);
+              f = fopen(path, "wb"); if (f) { fwrite(out, 1, o, f); fclose(f); }
+          }
+          static void prepare_autostart(const char *startup) {
+              const char *dirs[2] = { "mass0:/", "mass0:/OPL/" };
+              int found = 0; char pa[80];
+              for (int i = 0; i < 2; i++) {
+                  snprintf(pa, sizeof pa, "%sconf_opl.cfg", dirs[i]);
+                  FILE *f = fopen(pa, "rb");
+                  if (!f) continue;
+                  fclose(f); found = 1;
+                  conf_set(pa, "remember_last", "1", "autostart_last", "1");
+                  snprintf(pa, sizeof pa, "%sconf_last.cfg", dirs[i]);
+                  conf_set(pa, "last_played", startup, NULL, NULL);
+              }
+              if (!found) {
+                  conf_set("mass0:/conf_opl.cfg", "remember_last", "1", "autostart_last", "1");
+                  conf_set("mass0:/conf_last.cfg", "last_played", startup, NULL, NULL);
+              }
+          }
+          static int msg_frames;
           static void draw_bg(void) {
               gsKit_clear(gs, RGBA(0, 8, 30, 0x80));
               if (!wall_ok) for (int i = 0; i < 8; i++) rect(0, i * gs->Height / 8, gs->Width, (i + 1) * gs->Height / 8, RGBA(0, 10 + i * 4, 40 + i * 14, 0x80));
               if (wall_ok) {
+                  gsKit_texture_upload(gs, &wall);
                   gsKit_prim_sprite_texture(gs, &wall, 0, 0, 0, 0, gs->Width, gs->Height, wall.Width, wall.Height, 1, RGBA(0x80, 0x80, 0x80, 0x80));
               }
               rect(0, 0, gs->Width, 70, RGBA(0, 0, 0, 0x30));
@@ -302,7 +354,8 @@ jobs:
               txt(28, 14, 1.4f, RGBA(205, 215, 235, 0x80), title);
               txt(gs->Width - 120, gs->Height - 34, 0.5f, RGBA(230, 235, 255, 0x80), VERSION);
           }
-          static void footer(const char *t) { txt(28, gs->Height - 34, 0.5f, RGBA(230, 235, 255, 0x80), t); }
+          static void footer(const char *t) {
+              if (!wall_ok) txt(28, gs->Height - 70, 0.35f, RGBA(255, 200, 120, 0x80), "Fotos/wallpaper_ps2.png nao carregado"); txt(28, gs->Height - 34, 0.5f, RGBA(230, 235, 255, 0x80), t); }
 
           static void draw_list(Game *arr, int n, int sel, int top, int hasname) {
               for (int i = 0; i < 10 && top + i < n; i++) {
@@ -357,10 +410,13 @@ jobs:
                       if (sel >= top + 10) top = sel - 9;
                       if (pr & PAD_CIRCLE) { play(&s_back); scr = S_HOME; }
                       if (pr & PAD_CROSS && cnt[tab] > 0) {
-                          play(&s_ok); save_recent(lists[tab][sel].path);
+                          FILE *tf = fopen("mass0:/OPL/OPNPS2LD.ELF", "rb");
+                          if (!tf) { msg_frames = 240; play(&s_back); } else {
+                          fclose(tf); play(&s_ok); save_recent(lists[tab][sel].path);
                           for (int i = 0; i < 40; i++) { pump(); usleep(10000); }
-                          char *args[1] = { lists[tab][sel].path };
-                          audsrv_quit(); LoadExecPS2("mass0:/OPL/OPNPS2LD.ELF", 1, args);
+                          if (lists[tab][sel].startup[0]) prepare_autostart(lists[tab][sel].startup);
+                          audsrv_quit(); LoadExecPS2("mass0:/OPL/OPNPS2LD.ELF", 0, NULL);
+                          }
                       }
                       if (scr == S_GAMES && cnt[tab] > 0 && cover_for != tab * 1000 + sel) {
                           cover_for = tab * 1000 + sel; load_cover(lists[tab][sel].name);
@@ -410,8 +466,10 @@ jobs:
                       draw_list(lists[tab], cnt[tab], sel, top, 0);
                       frame(430, 120, 610, 370, RGBA(60, 140, 255, 0x60));
                       if (cover_ok) {
+                          gsKit_texture_upload(gs, &cover);
                           gsKit_prim_sprite_texture(gs, &cover, 432, 122, 0, 0, 608, 368, cover.Width, cover.Height, 2, RGBA(0x80, 0x80, 0x80, 0x80));
                       } else txt(470, 235, 0.45f, RGBA(150, 165, 200, 0x80), "Sem capa");
+                      if (cnt[tab] > 0) { char nb[64]; snprintf(nb, sizeof nb, "%.34s", lists[tab][sel].name); txt(430, 376, 0.36f, RGBA(170, 185, 215, 0x80), nb); }
                       footer("L1/R1 Abas   X Jogar   O Voltar");
                   } else if (scr == S_BROWSER) {
                       draw_header("EXPLORADOR");
@@ -427,7 +485,12 @@ jobs:
                       txt(40, 160, 0.5f, RGBA(170, 185, 215, 0x80), "Coloque jogos em DVD/ e CD/ e capas em Fotos/");
                       footer("O Voltar");
                   }
-                  pump();
+                  if (msg_frames > 0) {
+                                msg_frames--;
+                                rect(40, 200, gs->Width - 40, 250, RGBA(0, 0, 0, 0x70)); frame(40, 200, gs->Width - 40, 250, RGBA(255, 190, 90, 0x80));
+                                txt(56, 214, 0.45f, RGBA(255, 210, 140, 0x80), "OPNPS2LD.ELF nao encontrado em OPL/");
+                            }
+                pump();
                   gsKit_queue_exec(gs); gsKit_sync_flip(gs);
               }
               return 0;
