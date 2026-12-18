@@ -133,7 +133,24 @@ jobs:
               }
               closedir(dir); scr_printf(" lida %d\n", *n);
           }
+          static void scan_ul(Game *arr, int *n, const char *dev) {
+              char p[64]; snprintf(p, sizeof p, "%s:/ul.cfg", dev);
+              scr_printf("lendo %s\n", p);
+              FILE *f = fopen(p, "rb"); if (!f) { scr_printf(" sem ul.cfg\n"); return; }
+              unsigned char r[64];
+              while (*n < MAXG && fread(r, 1, 64, f) == 64) {
+                  if (memcmp(r + 32, "ul.", 3)) continue;
+                  char nm[33]; memcpy(nm, r, 32); nm[32] = 0;
+                  if (!nm[0]) continue;
+                  snprintf(arr[*n].name, sizeof arr[*n].name, "%s", nm);
+                  snprintf(arr[*n].path, sizeof arr[*n].path, "%s#%s", p, nm);
+                  (*n)++;
+              }
+              fclose(f); scr_printf(" ul lidos %d\n", *n);
+          }
           static void name_from_path(const char *p, Game *g) {
+              const char *h = strchr(p, '#');
+              if (h) { snprintf(g->path, sizeof g->path, "%s", p); snprintf(g->name, sizeof g->name, "%s", h + 1); return; }
               const char *b = strrchr(p, '/'); b = b ? b + 1 : p;
               snprintf(g->path, sizeof g->path, "%s", p); snprintf(g->name, sizeof g->name, "%s", b);
               char *e = strrchr(g->name, '.'); if (e) *e = 0;
@@ -165,8 +182,8 @@ jobs:
           }
           static void scan_all(void) {
               memset(cnt, 0, sizeof cnt);
-              scan(lists[2], &cnt[2], "mass0", "DVD"); scan(lists[2], &cnt[2], "mass0", "CD");
-              scan(lists[3], &cnt[3], "mass1", "DVD"); scan(lists[3], &cnt[3], "mass1", "CD");
+              scan_ul(lists[2], &cnt[2], "mass0"); scan(lists[2], &cnt[2], "mass0", "DVD"); scan(lists[2], &cnt[2], "mass0", "CD");
+              scan_ul(lists[3], &cnt[3], "mass1"); scan(lists[3], &cnt[3], "mass1", "DVD"); scan(lists[3], &cnt[3], "mass1", "CD");
               for (int i = 2; i <= 3; i++) qsort(lists[i], cnt[i], sizeof(Game), cmp);
               for (int i = 0; i < cnt[2] && cnt[1] < MAXG; i++) lists[1][cnt[1]++] = lists[2][i];
               for (int i = 0; i < cnt[3] && cnt[1] < MAXG; i++) lists[1][cnt[1]++] = lists[3][i];
