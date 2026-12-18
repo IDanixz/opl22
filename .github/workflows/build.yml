@@ -15,7 +15,7 @@ jobs:
           GSKIT ?= $(PS2DEV)/gsKit
           EE_INCS += -I$(GSKIT)/include -I$(PS2SDK)/ports/include
           EE_LDFLAGS += -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib
-          EE_LIBS = -lgskit_toolkit -lgskit -ldmakit -lpad -laudsrv -lcdvd -lpatches -lpng -lz -lm -lc -ldebug -lkernel
+          EE_LIBS = -lgskit_toolkit -lgskit -ldmakit -lpad -laudsrv -lcdvd -lpatches -lpng -lz -lm -lc -lkernel
           EE_CLEAN_EXTRA = usbd_irx.c usbhdfsd_irx.c audsrv_irx.c
 
           all: $(EE_BIN)
@@ -46,7 +46,6 @@ jobs:
           #include <iopcontrol.h>
           #include <sbv_patches.h>
           #include <malloc.h>
-          #include <debug.h>
           #include <libpad.h>
           #include <libcdvd.h>
           #include <audsrv.h>
@@ -218,19 +217,19 @@ jobs:
           }
           static void init_system(void) {
               int ret;
-              scr_printf("1) reiniciando IOP\n"); SifInitRpc(0); SifIopReset("", 0); while (!SifIopSync()) {}
-              scr_printf("2) patches\n"); SifInitRpc(0); SifLoadFileInit();
+              SifInitRpc(0); SifIopReset("", 0); while (!SifIopSync()) {}
+              SifInitRpc(0); SifLoadFileInit();
               sbv_patch_enable_lmb(); sbv_patch_disable_prefix_check();
-              scr_printf("3) modulos da BIOS\n"); SifLoadModule("rom0:SIO2MAN", 0, NULL); SifLoadModule("rom0:PADMAN", 0, NULL);
+              SifLoadModule("rom0:SIO2MAN", 0, NULL); SifLoadModule("rom0:PADMAN", 0, NULL);
               SifLoadModule("rom0:LIBSD", 0, NULL);
-              scr_printf("4) driver USB\n"); SifExecModuleBuffer(usbd_irx, size_usbd_irx, 0, NULL, &ret);
+              SifExecModuleBuffer(usbd_irx, size_usbd_irx, 0, NULL, &ret);
               SifExecModuleBuffer(usbhdfsd_irx, size_usbhdfsd_irx, 0, NULL, &ret);
               SifExecModuleBuffer(audsrv_irx, size_audsrv_irx, 0, NULL, &ret);
-              scr_printf("5) audio e relogio\n"); sceCdInit(SCECdINIT);
+              sceCdInit(SCECdINIT);
               audsrv_init();
               struct audsrv_fmt_t f = { 16, 44100, 2 };
               audsrv_set_format(&f); audsrv_set_volume(MAX_VOLUME);
-              scr_printf("6) procurando pendrive (mass0:)...\n"); wait_mass(); scr_printf("7) ok\n"); sleep(2);
+              wait_mass();
           }
           static void init_gfx(void) {
               dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
@@ -284,7 +283,7 @@ jobs:
           }
 
           int main(void) {
-              init_scr(); scr_printf("OPL: iniciando\n"); init_system(); init_gfx();
+              init_system(); init_gfx();
               load_snd(&s_nav, "mass0:/Sons/navegar.wav");
               load_snd(&s_ok, "mass0:/Sons/confirmar.wav");
               load_snd(&s_back, "mass0:/Sons/voltar.wav");
