@@ -449,7 +449,7 @@ jobs:
           python3 make_assets.py
       - name: Compilar BOOT.ELF
         run: |
-          docker run --rm -v "$PWD":/src -w /src/fonte ps2dev/ps2dev:latest sh -c 'apk add --no-cache make >/dev/null; make clean; make && cp BOOT.ELF ../BOOT/BOOT.ELF && cp $PS2SDK/iop/irx/usbd.irx $PS2SDK/iop/irx/usbhdfsd.irx $PS2SDK/iop/irx/audsrv.irx ../OPL/'
+          docker run --rm -v "$PWD":/src -w /src/fonte ps2dev/ps2dev:latest sh -c 'apk add --no-cache make >/dev/null; make clean; make && mips64r5900el-ps2-elf-strip BOOT.ELF && ls -l BOOT.ELF && cp BOOT.ELF ../BOOT/BOOT.ELF && cp $PS2SDK/iop/irx/usbd.irx $PS2SDK/iop/irx/usbhdfsd.irx $PS2SDK/iop/irx/audsrv.irx ../OPL/'
           zip -r PENDRIVE_OPL_PRONTO.zip BOOT DVD CD Fotos Sons OPL
       - uses: actions/upload-artifact@v4
         with:
